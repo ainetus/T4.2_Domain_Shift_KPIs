@@ -1,0 +1,23 @@
+# Conda environment for the railway (Flatland) domain of domain_shift_kpis.
+#
+#   conda env create -f envs/railway.yml
+#   conda activate ds_railway
+#   pip install -e . --no-deps      # makes domain_shift_kpis importable from anywhere
+#
+# flatland-rl and torch follow the pins of the ECML2026 starterkit, whose ActorCritic
+# agent is used by domains/railway. torch comes from the CPU index: Flatland training
+# here is CPU-bound (environment stepping), and the default wheel pulls ~2.5 GB of CUDA.
+name: ds_railway
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pip
+  - pip:
+      - --extra-index-url https://download.pytorch.org/whl/cpu
+      - flatland-rl==4.2.6
+      - torch==2.9.1+cpu
+      - gymnasium==1.2.1
+      - matplotlib
+      - pandas<3
+      - pytest
