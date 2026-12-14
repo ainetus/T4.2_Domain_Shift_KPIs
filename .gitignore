@@ -210,3 +210,15 @@ model_logs
 .vscode
 trained_models
 *.bkp
+
+PPO_SB3
+*.json
+# Outputs of the KPIs, analyses and trainings (also those archived in old/)
+results/
+old/logs/
+slurm-*.out
+old/
+notebooks/
+scripts/*/hpc/
+scripts/power_grid/plot_small_in_large.py
+scripts/railway/summarize_kpi.py

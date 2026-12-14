@@ -1,7 +1,17 @@
 import os
 import setuptools
 from setuptools import setup
-from domain_shift_kpis import get_version
+
+
+def get_version(rel_path="domain_shift_kpis/__init__.py"):
+    """Read ``__version__`` without importing the package (and its dependencies)."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(here, rel_path), encoding="utf-8") as fh:
+        for line in fh:
+            if line.startswith("__version__"):
+                delim = '"' if '"' in line else "'"
+                return line.split(delim)[1]
+    raise RuntimeError("Unable to find version string.")
 
 def get_data_files(directory):
     my_list = []
@@ -36,7 +46,9 @@ pkgs = {
             "stable-baselines3[extra]",
         ],
         "railway": [
-            "Flatland"
+            # see envs/railway.yml (CPU torch, pinned versions)
+            "flatland-rl==4.2.6",
+            "torch>=2.6",
         ],
         "atm": [
             "BlueSky"  
@@ -75,7 +87,7 @@ with open("README.md", "r", encoding="utf-8") as fh:
     long_description = fh.read()
 
 setup(name='domain_shift_kpis',
-      version=get_version("__init__.py"),
+      version=get_version(),
       description='Domain shift KPIs',
       long_description=long_description,
       long_description_content_type="text/markdown",
@@ -95,11 +107,16 @@ setup(name='domain_shift_kpis',
       author_email='milad.leyli-abadi@irt-systemx.fr',
       url="https://github.com/AI4REALNET/T4.2_Domain_Shift_KPIs.git",
       license='MPL',
-      packages=setuptools.find_packages(),
+      # old/ (former package domain_shift_kpis_bkp and its scripts) is not installed
+      packages=setuptools.find_packages(exclude=["domain_shift_kpis_bkp", "domain_shift_kpis_bkp.*"]),
       include_package_data=True,
       package_data={
             # If any package contains *.txt or *.rst files, include them:
             "": ["*.ini"],
+            # starterkit scenario, stations and checkpoint of the railway domain
+            "domain_shift_kpis.domains.railway": ["assets/ecml2026/*"],
+            # discrete action spaces of the power grid domain
+            "domain_shift_kpis.domains.power_grid": ["assets/*.npz"],
             },
     #   data_files=get_data_files("configurations"),#[("configurations/powergrid/benchmarks/", ["configurations/powergrid/benchmarks/l2rpn_case14_sandbox.ini"])],
       install_requires=pkgs["required"],
