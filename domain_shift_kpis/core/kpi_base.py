@@ -13,6 +13,9 @@ from .results import EvalResult
 
 logger = logging.getLogger(__name__)
 
+#: ``absolute``: threshold in units of the metric; ``relative``: fraction of the reference performance
+THRESHOLD_MODES = ("absolute", "relative")
+
 
 class DomainShiftKPI(ABC):
     """Base of the domain shift KPIs.
@@ -67,6 +70,31 @@ class DomainShiftKPI(ABC):
         if self.model_path is not None:
             self.agent.load(self.model_path)
         self.history = {"kpi": self.name, "params": dict(params), "steps": [], "evaluations": {}}
+
+    @staticmethod
+    def _check_threshold_mode(threshold_mode: str) -> None:
+        if threshold_mode not in THRESHOLD_MODES:
+            raise ValueError(f"Unknown threshold_mode '{threshold_mode}'; available modes: {THRESHOLD_MODES}")
+
+    def _acceptance_threshold(self, acceptance_threshold: float, threshold_mode: str, reference: float) -> float:
+        """Effective threshold, recorded as ``threshold`` in the history.
+
+        ``absolute``: ``acceptance_threshold``; ``relative``: ``acceptance_threshold * |reference|``,
+        ``reference`` being the performance on the original domain before fine-tuning. A relative
+        threshold is undefined for a reference of 0: ``acceptance_threshold`` is then used as is.
+        """
+        self._check_threshold_mode(threshold_mode)
+        threshold = float(acceptance_threshold)
+        if threshold_mode == "relative":
+            if threshold < 0:
+                raise ValueError("A relative acceptance_threshold must be non-negative")
+            if reference == 0:
+                logger.warning("The reference performance is 0: the relative acceptance threshold %s "
+                               "is used as an absolute one.", threshold)
+            else:
+                threshold *= abs(reference)
+        self.history["threshold"] = threshold
+        return threshold
 
     def _record(self, steps: int, evals: Mapping[str, EvalResult]) -> None:
         """Append an evaluation round; entry ``i`` of each series matches ``history["steps"][i]``."""

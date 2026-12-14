@@ -66,7 +66,11 @@ def load():
         g100[d] = {p: v["episode_rewards"] for p, v in pol.items()}
     for d, run in KPI_RUN.items():
         for a in AGENTS:
-            h = json.load(open(f"{ROOT}/adaptation_time/{run}/scene_1_{a}/adaptation_time_history.json"))
+            folder = f"{ROOT}/adaptation_time/{run}/scene_1_{a}"
+            name = "adaptation_history.json"
+            if not os.path.exists(f"{folder}/{name}"):
+                name = "adaptation_time_history.json"  # runs made before the KPI was renamed
+            h = json.load(open(f"{folder}/{name}"))
             g100[d][a] = h["evaluations"]["shift"][0]["episode_rewards"]
             g100["scene_1"][a] = h["evaluations"]["original"][0]["episode_rewards"]
     return g20, g100

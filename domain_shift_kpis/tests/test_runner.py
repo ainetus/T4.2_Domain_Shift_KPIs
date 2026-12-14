@@ -78,7 +78,7 @@ def test_runner_set_overrides(tmp_path, monkeypatch):
     config = tmp_path / "config.ini"
     config.write_text(f"""
 [run]
-kpi = adaptation_time
+kpi = adaptation
 domain = fake_ds_domain_set
 save_path = {tmp_path / "unused"}
 
@@ -94,8 +94,8 @@ acceptance_threshold = 100.
     main(["--config", str(config), "--set", f"run.save_path={out}", "--set", "env.seed=7",
           "--set", 'env.common={"n_agents": 3}'])
     assert received["env"] == {"seed": 7, "common": {"n_agents": 3}}
-    assert (out / "adaptation_time_results.json").exists() and not (tmp_path / "unused").exists()
-    used = json.loads((out / "adaptation_time_config.json").read_text())
+    assert (out / "adaptation_results.json").exists() and not (tmp_path / "unused").exists()
+    used = json.loads((out / "adaptation_config.json").read_text())
     assert used["env"] == {"seed": 7, "common": {"n_agents": 3}} and used["run"]["save_path"] == str(out)
     with pytest.raises(SystemExit):
         main(["--config", str(config), "--set", "no_section=1"])

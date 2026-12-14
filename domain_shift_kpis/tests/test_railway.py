@@ -11,7 +11,7 @@ from domain_shift_kpis.core.env import check_same_spaces  # noqa: E402
 from domain_shift_kpis.domains import get_domain  # noqa: E402
 from domain_shift_kpis.domains.railway import ActorCritic, make_scenarios  # noqa: E402
 from domain_shift_kpis.domains.railway.envs import ASSETS, EVAL_SEED_START, OBS_DIM  # noqa: E402
-from domain_shift_kpis.kpis import DsAdaptationTime  # noqa: E402
+from domain_shift_kpis.kpis import DsAdaptation  # noqa: E402
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 SMALL = {"line_length": 2, "n_agents": 3}
@@ -114,7 +114,7 @@ def test_adaptation_time_runs_on_railway(domain, pair, tmp_path):
     agent = domain.make_agent(pair, checkpoint="starterkit", train_kwargs={"rollout_steps": 128})
     path = str(tmp_path / "ckpt.pt")
     agent.save(path)
-    kpi = DsAdaptationTime(agent, pair.env, pair.env_shift, model_path=path)
+    kpi = DsAdaptation(agent, pair.env, pair.env_shift, model_path=path)
     results = kpi.compute(acceptance_threshold=-1.0, fine_tune_budget=200, train_steps=100)
     assert results["status"] is False and results["adaptation_time"] == 200
     assert kpi.history["steps"] == [0, 100, 200]

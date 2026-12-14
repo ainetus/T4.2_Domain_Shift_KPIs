@@ -98,7 +98,9 @@ def test_load_config(tmp_path):
 
 
 def test_registries():
-    assert set(KPIS) == {"adaptation_time", "forgetting_rate"}
+    assert set(KPIS) == {"adaptation", "forgetting_rate"}
+    # former name of the adaptation KPI, still accepted
+    assert get_kpi("adaptation_time") is get_kpi("adaptation")
     with pytest.raises(KeyError):
         get_kpi("generalization_gap")
     with pytest.raises(NotImplementedError):

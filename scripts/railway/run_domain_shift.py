@@ -18,7 +18,7 @@ Shifts (configs/railway_adaptation_time*.ini):
 - ``traffic_20_trains``: scene_1 with 20 trains instead of 10;
 - ``disruptions_malf100``: scene_1 with 5x more malfunctions.
 
-KPIs: ``adaptation_time`` (KPI-DF-052) and ``forgetting_rate`` (KPI-DF-090). Results:
+KPIs: ``adaptation`` (KPI-DF-052, DF-057 and the forgetting) and ``forgetting_rate`` (KPI-DF-090). Results:
 ``<out>/<name>/<shift>/<kpi>_{results,history,config}.json`` and ``<out>/<name>/summary.json``.
 """
 import argparse
@@ -33,7 +33,7 @@ SHIFTS = {
     "traffic_20_trains": "configs/railway_adaptation_time_traffic.ini",
     "disruptions_malf100": "configs/railway_adaptation_time_disruptions.ini",
 }
-KPIS = ("adaptation_time", "forgetting_rate")
+KPIS = ("adaptation", "forgetting_rate")
 
 
 def agent_module(agent: str) -> str:

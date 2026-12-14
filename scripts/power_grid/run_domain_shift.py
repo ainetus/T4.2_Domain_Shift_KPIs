@@ -9,7 +9,7 @@ replace the default agent by yours). It should be trained on ai4realnet_small.
     python scripts/power_grid/run_domain_shift.py --agent path/to/my_agent.py --model-path path/to/checkpoint \\
         --name my_agent
 
-KPIs: ``adaptation_time`` (KPI-DF-052) and ``forgetting_rate`` (KPI-DF-090), with the
+KPIs: ``adaptation`` (KPI-DF-052, DF-057 and the forgetting) and ``forgetting_rate`` (KPI-DF-090), with the
 settings of ``configs/ai4realnet_small_{adaptation_time,forgetting_rate}.ini``. Results:
 ``<out>/<name>/<kpi>_{results,history,config}.json``, fine-tuning checkpoints in
 ``<out>/<name>/checkpoints_<kpi>`` and ``<out>/<name>/summary.json``.
@@ -21,7 +21,7 @@ import os
 import sys
 
 CONFIGS = {
-    "adaptation_time": "configs/ai4realnet_small_adaptation_time.ini",
+    "adaptation": "configs/ai4realnet_small_adaptation_time.ini",
     "forgetting_rate": "configs/ai4realnet_small_forgetting_rate.ini",
 }
 

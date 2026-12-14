@@ -436,7 +436,8 @@ def compare(args):
         metric = history["params"]["metric"]
         own = history["evaluations"]["original"][0][metric]
         color = COLORS[direction]
-        threshold = history["params"].get("acceptance_threshold")
+        # effective threshold (a relative one is resolved against the reference), else the parameter
+        threshold = history.get("threshold", history["params"].get("acceptance_threshold"))
         if threshold is not None:
             ax.axhspan(own - threshold, own, color=color, alpha=0.10, lw=0,
                        label=f"within the acceptance threshold ({threshold:g})")
@@ -498,11 +499,12 @@ def main():
 
     p = sub.add_parser("kpi", parents=[common], help="compute the KPI in one or both directions")
     p.add_argument("--direction", choices=[*DIRECTIONS, "both"], default="both")
-    p.add_argument("--kpi", choices=["adaptation_time", "forgetting_rate"], default=None,
+    p.add_argument("--kpi", choices=["adaptation", "forgetting_rate"], default=None,
                    help="default: [run] kpi of the configuration")
 
     p = sub.add_parser("compare", parents=[common], help="table and figure of both directions")
-    p.add_argument("--kpi", choices=["adaptation_time", "forgetting_rate"], default="adaptation_time")
+    # adaptation_time: prefix of the result files written before the KPI was renamed
+    p.add_argument("--kpi", choices=["adaptation", "adaptation_time", "forgetting_rate"], default="adaptation")
 
     p = sub.add_parser("status", parents=[common], help="training steps reached by each agent")
 

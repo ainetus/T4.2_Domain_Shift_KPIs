@@ -22,6 +22,7 @@ class DsForgettingRate(DomainShiftKPI):
                 train_steps: int = int(1e3),
                 acceptance_threshold: Optional[float] = None,
                 metric: str = "mean_reward",
+                threshold_mode: str = "absolute",
                 save_path: Optional[str] = None) -> dict:
         """Compute the forgetting rate.
 
@@ -35,6 +36,9 @@ class DsForgettingRate(DomainShiftKPI):
             Stop once max(0, R_orig(0) - R_shift(k)) is below it; ``None``: whole budget.
         metric : str
             Metric to compare, higher is better.
+        threshold_mode : str
+            ``"absolute"`` or ``"relative"`` (``acceptance_threshold`` as a fraction of R_orig(0));
+            the effective threshold is ``threshold`` in the history.
         save_path : str, optional
             Folder of ``forgetting_rate_{results,history}.json``.
 
@@ -45,9 +49,11 @@ class DsForgettingRate(DomainShiftKPI):
             ``original_before/after``, ``shift_before/after``, ``fine_tune_steps`` (K),
             ``adapted`` (None without ``acceptance_threshold``).
         """
+        self._check_threshold_mode(threshold_mode)
         self._start({"fine_tune_budget": fine_tune_budget,
                      "train_steps": train_steps,
                      "acceptance_threshold": acceptance_threshold,
+                     "threshold_mode": threshold_mode,
                      "metric": metric})
 
         original = self.agent.evaluate(self.env)
@@ -57,9 +63,10 @@ class DsForgettingRate(DomainShiftKPI):
         shift_before = shift.get(metric)
         self.history["forgetting"] = [0.0]
 
-        adapted = None
+        adapted, threshold = None, None
         if acceptance_threshold is not None:
-            adapted = max(0.0, reference - shift_before) < acceptance_threshold
+            threshold = self._acceptance_threshold(acceptance_threshold, threshold_mode, reference)
+            adapted = max(0.0, reference - shift_before) < threshold
         fine_tune_steps = 0
 
         if adapted:
@@ -75,8 +82,7 @@ class DsForgettingRate(DomainShiftKPI):
                 self.history["forgetting"].append(forgetting)
                 logger.info("After %d fine-tuning steps: %s original=%.2f, shift=%.2f, forgetting=%.2f",
                             steps, metric, original.get(metric), shift.get(metric), forgetting)
-                if acceptance_threshold is not None \
-                        and max(0.0, reference - shift.get(metric)) < acceptance_threshold:
+                if threshold is not None and max(0.0, reference - shift.get(metric)) < threshold:
                     adapted = True
                     break
 

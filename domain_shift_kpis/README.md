@@ -3,7 +3,7 @@
 Domain shift KPIs for RL agents, generic over the use cases (power grid, railway, ATM). The package is self-contained: the power grid environments, agents and training functions of the former package now live in `domains/power_grid`. The former package is archived, unchanged apart from its name, as `old/domain_shift_kpis_bkp` with its scripts; nothing here imports it.
 
 ## KPIs
-- KPI-DF-052 [Domain shift adaptation time](kpis/adaptation_time/README.md): same algorithm and same results as the former `domain_shift_kpis_bkp.adaptation_time` (checked by `tests/test_kpis.py::test_adaptation_time_matches_v1`, skipped once `old/` is removed).
+- [`DsAdaptation`](kpis/adaptation/README.md) (formerly `DsAdaptationTime`): KPI-DF-052 adaptation time, KPI-DF-057 performance drop and the forgetting, from one fine-tuning run. The adaptation time has the same algorithm and results as the former `domain_shift_kpis_bkp.adaptation_time` (checked by `tests/test_kpis.py::test_adaptation_time_matches_v1`, skipped once `old/` is removed).
 - KPI-DF-090 [Domain shift forgetting rate](kpis/forgetting_rate/README.md): new.
 
 ## Structure
@@ -16,7 +16,7 @@ domain_shift_kpis/
 │   ├── kpi_base.py          # DomainShiftKPI: agent reload, history, saving
 │   └── finetune.py          # fine-tuning loop shared by the KPIs
 ├── kpis/                    # one sub-package per KPI, registered in kpis.KPIS
-│   ├── adaptation_time/
+│   ├── adaptation/
 │   └── forgetting_rate/
 ├── domains/                 # make_env_pair() + make_agent() per use case, imported lazily
 │   ├── power_grid/          # Grid2Op

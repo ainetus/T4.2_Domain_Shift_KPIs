@@ -5,7 +5,7 @@ import sys
 import pytest
 
 from domain_shift_kpis.core import FunctionalAgent
-from domain_shift_kpis.kpis import DsAdaptationTime, DsForgettingRate
+from domain_shift_kpis.kpis import DsAdaptation, DsForgettingRate
 
 from fakes import FakeEnv, ScriptedAgent
 
@@ -20,9 +20,10 @@ def make_agent(original=lambda steps: 300., shift=lambda steps: 100. if steps < 
 
 def test_adaptation_time_adapts():
     agent = make_agent()
-    kpi = DsAdaptationTime(agent, ORIGINAL, SHIFT, model_path="ckpt.zip")
+    kpi = DsAdaptation(agent, ORIGINAL, SHIFT, model_path="ckpt.zip")
     results = kpi.compute(acceptance_threshold=100., fine_tune_budget=10000, train_steps=1000)
-    assert results == {"status": True, "performance_drop": 50., "adaptation_time": 5000}
+    assert results == {"status": True, "performance_drop": 50., "initial_performance_drop": 200.,
+                       "adaptation_time": 5000, "forgetting": 0.}
     assert agent.train_calls == [("shift", 1000)] * 5
     assert kpi.history["steps"] == [0, 1000, 2000, 3000, 4000, 5000]
     assert len(kpi.history["evaluations"]["original"]) == 1
@@ -31,16 +32,18 @@ def test_adaptation_time_adapts():
 
 def test_adaptation_time_no_drop_no_training():
     agent = make_agent(shift=lambda steps: 290.)
-    results = DsAdaptationTime(agent, ORIGINAL, SHIFT).compute(acceptance_threshold=100., fine_tune_budget=10000)
-    assert results == {"status": True, "performance_drop": 10., "adaptation_time": 0}
+    results = DsAdaptation(agent, ORIGINAL, SHIFT).compute(acceptance_threshold=100., fine_tune_budget=10000)
+    assert results == {"status": True, "performance_drop": 10., "initial_performance_drop": 10.,
+                       "adaptation_time": 0, "forgetting": 0.}
     assert agent.train_calls == []
 
 
 def test_adaptation_time_budget_exhausted():
     agent = make_agent(shift=lambda steps: 100.)
-    results = DsAdaptationTime(agent, ORIGINAL, SHIFT).compute(acceptance_threshold=100., fine_tune_budget=3000,
+    results = DsAdaptation(agent, ORIGINAL, SHIFT).compute(acceptance_threshold=100., fine_tune_budget=3000,
                                                                train_steps=1000)
-    assert results == {"status": False, "performance_drop": 200., "adaptation_time": 3000}
+    assert results == {"status": False, "performance_drop": 200., "initial_performance_drop": 200.,
+                       "adaptation_time": 3000, "forgetting": 0.}
 
 
 def _noisy_shift(steps):
@@ -49,40 +52,111 @@ def _noisy_shift(steps):
 
 
 def test_adaptation_time_stops_at_first_evaluation_by_default():
-    results = DsAdaptationTime(make_agent(shift=_noisy_shift), ORIGINAL, SHIFT).compute(
+    results = DsAdaptation(make_agent(shift=_noisy_shift), ORIGINAL, SHIFT).compute(
         acceptance_threshold=100., fine_tune_budget=10000, train_steps=1000)
-    assert results == {"status": True, "performance_drop": 50., "adaptation_time": 2000}
+    assert results == {"status": True, "performance_drop": 50., "initial_performance_drop": 200.,
+                       "adaptation_time": 2000, "forgetting": 0.}
 
 
 def test_adaptation_time_consecutive_evaluations():
     agent = make_agent(shift=_noisy_shift)
-    kpi = DsAdaptationTime(agent, ORIGINAL, SHIFT)
+    kpi = DsAdaptation(agent, ORIGINAL, SHIFT)
     results = kpi.compute(acceptance_threshold=100., fine_tune_budget=10000, train_steps=1000, consecutive=3)
     # the isolated evaluation at 2000 steps does not count; adapted from 5000, confirmed at 7000
-    assert results == {"status": True, "performance_drop": 50., "adaptation_time": 5000}
+    assert results == {"status": True, "performance_drop": 50., "initial_performance_drop": 200.,
+                       "adaptation_time": 5000, "forgetting": 0.}
     assert kpi.history["confirmed_at"] == 7000
     assert kpi.history["params"]["consecutive"] == 3
     assert agent.train_calls == [("shift", 1000)] * 7
 
 
 def test_adaptation_time_consecutive_not_confirmed_within_budget():
-    results = DsAdaptationTime(make_agent(shift=_noisy_shift), ORIGINAL, SHIFT).compute(
+    results = DsAdaptation(make_agent(shift=_noisy_shift), ORIGINAL, SHIFT).compute(
         acceptance_threshold=100., fine_tune_budget=6000, train_steps=1000, consecutive=3)
-    assert results == {"status": False, "performance_drop": 50., "adaptation_time": 6000}
+    assert results == {"status": False, "performance_drop": 50., "initial_performance_drop": 200.,
+                       "adaptation_time": 6000, "forgetting": 0.}
 
 
 def test_adaptation_time_consecutive_no_drop_needs_no_training():
     agent = make_agent(shift=lambda steps: 290.)
-    results = DsAdaptationTime(agent, ORIGINAL, SHIFT).compute(acceptance_threshold=100., fine_tune_budget=10000,
+    results = DsAdaptation(agent, ORIGINAL, SHIFT).compute(acceptance_threshold=100., fine_tune_budget=10000,
                                                                consecutive=3)
-    assert results == {"status": True, "performance_drop": 10., "adaptation_time": 0}
+    assert results == {"status": True, "performance_drop": 10., "initial_performance_drop": 10.,
+                       "adaptation_time": 0, "forgetting": 0.}
     assert agent.train_calls == []
+
+
+def test_adaptation_time_relative_threshold():
+    # 20 % of the original performance (300): adapted once the drop is below 60
+    kpi = DsAdaptation(make_agent(), ORIGINAL, SHIFT)
+    results = kpi.compute(acceptance_threshold=0.2, threshold_mode="relative", fine_tune_budget=10000)
+    assert results == {"status": True, "performance_drop": 50., "initial_performance_drop": 200.,
+                       "adaptation_time": 5000, "forgetting": 0.}
+    assert kpi.history["threshold"] == pytest.approx(60.)
+    assert kpi.history["params"]["threshold_mode"] == "relative"
+
+
+def test_adaptation_time_relative_threshold_not_reached():
+    # 10 % of 300 is 30: the drop of 50 after adaptation is still too large
+    results = DsAdaptation(make_agent(), ORIGINAL, SHIFT).compute(
+        acceptance_threshold=0.1, threshold_mode="relative", fine_tune_budget=8000)
+    assert results["status"] is False and results["adaptation_time"] == 8000
+
+
+def test_adaptation_time_forgetting_after_fine_tuning():
+    # the original performance decreases while fine-tuning on the shifted domain
+    kpi = DsAdaptation(make_agent(original=lambda steps: 300. - steps / 100.), ORIGINAL, SHIFT)
+    results = kpi.compute(acceptance_threshold=100., fine_tune_budget=10000)
+    assert results["adaptation_time"] == 5000 and results["forgetting"] == 50.
+    assert kpi.history["original_after"]["mean_reward"] == 250.
+
+
+def test_adaptation_time_improvement_is_not_forgetting():
+    results = DsAdaptation(make_agent(original=lambda steps: 300. + steps), ORIGINAL, SHIFT).compute(
+        acceptance_threshold=100., fine_tune_budget=10000)
+    assert results["forgetting"] == 0.
+
+
+def test_adaptation_time_no_fine_tuning_no_forgetting_evaluation():
+    kpi = DsAdaptation(make_agent(shift=lambda steps: 290.), ORIGINAL, SHIFT)
+    results = kpi.compute(acceptance_threshold=100., fine_tune_budget=10000)
+    assert results["forgetting"] == 0. and "original_after" not in kpi.history
+
+
+def test_adaptation_time_absolute_threshold_recorded():
+    kpi = DsAdaptation(make_agent(), ORIGINAL, SHIFT)
+    kpi.compute(acceptance_threshold=100., fine_tune_budget=10000)
+    assert kpi.history["threshold"] == 100.
+    assert kpi.history["params"]["threshold_mode"] == "absolute"
+
+
+def test_relative_threshold_zero_reference_used_as_absolute():
+    agent = make_agent(original=lambda steps: 0., shift=lambda steps: -0.1)
+    kpi = DsAdaptation(agent, ORIGINAL, SHIFT)
+    results = kpi.compute(acceptance_threshold=0.2, threshold_mode="relative", fine_tune_budget=10000)
+    assert kpi.history["threshold"] == 0.2
+    assert results["status"] is True and agent.train_calls == []
+
+
+@pytest.mark.parametrize("kpi_class", [DsAdaptation, DsForgettingRate])
+def test_unknown_threshold_mode_fails_before_evaluating(kpi_class):
+    agent = make_agent()
+    with pytest.raises(ValueError, match="threshold_mode"):
+        kpi_class(agent, ORIGINAL, SHIFT).compute(acceptance_threshold=0.2, threshold_mode="percent",
+                                                  fine_tune_budget=1000)
+    assert agent.train_calls == []
+
+
+def test_negative_relative_threshold_rejected():
+    with pytest.raises(ValueError, match="non-negative"):
+        DsAdaptation(make_agent(), ORIGINAL, SHIFT).compute(acceptance_threshold=-0.2, threshold_mode="relative",
+                                                                fine_tune_budget=1000)
 
 
 @pytest.mark.parametrize("consecutive", [0, -1, 1.5])
 def test_adaptation_time_rejects_invalid_consecutive(consecutive):
     with pytest.raises(ValueError):
-        DsAdaptationTime(make_agent(), ORIGINAL, SHIFT).compute(acceptance_threshold=100., fine_tune_budget=1000,
+        DsAdaptation(make_agent(), ORIGINAL, SHIFT).compute(acceptance_threshold=100., fine_tune_budget=1000,
                                                                 consecutive=consecutive)
 
 
@@ -118,8 +192,9 @@ def test_adaptation_time_matches_v1():
         agent_train_fun=train, agent_train_kwargs={}, agent_eval_fun=evaluate, agent_eval_kwargs={},
         min_train_steps=1000, **params)
     agent = FunctionalAgent(Model(), train, evaluate)
-    v2 = DsAdaptationTime(agent, ORIGINAL, SHIFT, model_path="ckpt.zip").compute(train_steps=1000, **params)
-    assert v1 == v2
+    v2 = DsAdaptation(agent, ORIGINAL, SHIFT, model_path="ckpt.zip").compute(train_steps=1000, **params)
+    # v2 also reports initial_performance_drop
+    assert {key: v2[key] for key in v1} == v1
 
 
 # --- forgetting rate --------------------------------------------------------
@@ -139,6 +214,16 @@ def test_forgetting_rate_until_adapted():
                        "adapted": True}
     assert kpi.history["forgetting"] == [0., 10., 20., 30., 40., 50.]
     assert len(kpi.history["evaluations"]["original"]) == len(kpi.history["steps"]) == 6
+
+
+def test_forgetting_rate_relative_threshold():
+    # 1/3 of the original performance (300) is the absolute threshold of 100 of the test above
+    agent = make_agent(original=lambda steps: 300. - steps / 100.)
+    kpi = DsForgettingRate(agent, ORIGINAL, SHIFT)
+    results = kpi.compute(fine_tune_budget=10000, train_steps=1000, acceptance_threshold=1 / 3,
+                          threshold_mode="relative")
+    assert results["adapted"] is True and results["fine_tune_steps"] == 5000
+    assert kpi.history["threshold"] == pytest.approx(100.)
 
 
 def test_forgetting_rate_whole_budget_tracks_max():
@@ -175,7 +260,7 @@ def test_forgetting_rate_zero_reference():
 
 def test_each_compute_restarts_from_checkpoint():
     agent = make_agent(original=lambda steps: 300. - steps / 100.)
-    first = DsAdaptationTime(agent, ORIGINAL, SHIFT, model_path="ckpt.zip").compute(
+    first = DsAdaptation(agent, ORIGINAL, SHIFT, model_path="ckpt.zip").compute(
         acceptance_threshold=100., fine_tune_budget=10000)
     second = DsForgettingRate(agent, ORIGINAL, SHIFT, model_path="ckpt.zip").compute(
         fine_tune_budget=10000, acceptance_threshold=100.)
@@ -186,11 +271,11 @@ def test_each_compute_restarts_from_checkpoint():
 
 def test_results_saved_per_kpi(tmp_path):
     agent = make_agent()
-    DsAdaptationTime(agent, ORIGINAL, SHIFT).compute(acceptance_threshold=100., fine_tune_budget=10000,
+    DsAdaptation(agent, ORIGINAL, SHIFT).compute(acceptance_threshold=100., fine_tune_budget=10000,
                                                      save_path=str(tmp_path))
     DsForgettingRate(agent, ORIGINAL, SHIFT).compute(fine_tune_budget=1000, save_path=str(tmp_path))
     assert sorted(p.name for p in tmp_path.iterdir()) == [
-        "adaptation_time_history.json", "adaptation_time_results.json",
+        "adaptation_history.json", "adaptation_results.json",
         "forgetting_rate_history.json", "forgetting_rate_results.json"]
     history = json.loads((tmp_path / "forgetting_rate_history.json").read_text())
     assert history["kpi"] == "forgetting_rate" and history["params"]["fine_tune_budget"] == 1000
@@ -202,7 +287,7 @@ def test_plot_history(tmp_path):
     matplotlib.use("Agg")
     from domain_shift_kpis.utils import plot_history
 
-    kpi = DsAdaptationTime(make_agent(), ORIGINAL, SHIFT)
+    kpi = DsAdaptation(make_agent(), ORIGINAL, SHIFT)
     kpi.compute(acceptance_threshold=100., fine_tune_budget=10000)
     plot_history(kpi.history, save_path=str(tmp_path / "history.png"), show=False)
     assert (tmp_path / "history.png").exists()
@@ -216,6 +301,6 @@ def test_metric_selection():
             rate = 0.9 if env.name == "original" else min(0.9, 0.3 + self.trained_steps / 10000)
             return EvalResult(mean_reward=0., metrics={"success_rate": rate})
 
-    results = DsAdaptationTime(SuccessAgent({}), ORIGINAL, SHIFT).compute(
+    results = DsAdaptation(SuccessAgent({}), ORIGINAL, SHIFT).compute(
         acceptance_threshold=0.15, fine_tune_budget=10000, metric="success_rate")
     assert results["status"] and results["adaptation_time"] == 5000
