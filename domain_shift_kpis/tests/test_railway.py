@@ -11,7 +11,7 @@ from domain_shift_kpis.core.env import check_same_spaces  # noqa: E402
 from domain_shift_kpis.domains import get_domain  # noqa: E402
 from domain_shift_kpis.domains.railway import ActorCritic, make_scenarios  # noqa: E402
 from domain_shift_kpis.domains.railway.envs import ASSETS, EVAL_SEED_START, OBS_DIM  # noqa: E402
-from domain_shift_kpis.kpis import DsAdaptation  # noqa: E402
+from domain_shift_kpis.kpis import DsAdaptation, DsGeneralizationGap  # noqa: E402
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 SMALL = {"line_length": 2, "n_agents": 3}
@@ -133,3 +133,19 @@ def test_finished_episodes_are_freed():
     gc.collect()
     # the template and the last scenario at most (plus envs of other tests still referenced)
     assert sum(isinstance(o, RailEnv) for o in gc.get_objects()) <= 4
+
+
+def test_generalization_gap_runs_on_railway_with_baselines(domain, pair):
+    agent = domain.make_agent(pair, checkpoint="starterkit")
+    baselines = domain.make_baselines(pair)
+    assert sorted(baselines) == ["do_nothing", "shortest_path"]
+    with pytest.raises(NotImplementedError):
+        baselines["do_nothing"].train(pair.env, 10)
+    results = DsGeneralizationGap(agent, pair.env, pair.env_shift, baselines=baselines).compute()
+    agent = results["agent"]
+    assert agent["generalization_gap"] == pytest.approx(abs(agent["reference_reward"] - agent["shift_reward"]))
+    assert (results["baselines"]["do_nothing"]["reference_reward"]
+            < results["baselines"]["shortest_path"]["reference_reward"])
+    assert set(results["agent_vs_baselines"]) == {"do_nothing", "shortest_path"}
+    with pytest.raises(ValueError):
+        domain.make_baselines(pair, names=["random"])

@@ -96,6 +96,46 @@ def test_evaluate_on_scenarios_rejects_vec_envs():
         agents.evaluate_on_scenarios(FakeModel(), env, NAMES[:1])
 
 
+
+class FakeActionSpace:
+    """Discrete gym action space whose do-nothing action is at ``do_nothing``."""
+
+    def __init__(self, n, do_nothing):
+        self.n, self.do_nothing = n, do_nothing
+
+    def from_gym(self, index):
+        return "do nothing" if index == self.do_nothing else f"action {index}"
+
+
+def test_do_nothing_baseline_plays_the_do_nothing_action_of_each_env():
+    env, shifted = FakeGymEnv(NAMES), FakeGymEnv(NAMES)
+    for gym_env, index in ((env, 2), (shifted, 0)):
+        gym_env.action_space = FakeActionSpace(4, index)
+        gym_env.init_env.action_space = lambda change: "do nothing" if change == {} else None
+    baseline = agents.make_baselines(None, eval_kwargs={"scenarios": NAMES[:2]})["do_nothing"]
+    played = {}
+    original_step = FakeGymEnv.step
+
+    def step(self, action):
+        played.setdefault(id(self), set()).add(action)
+        return original_step(self, action)
+
+    FakeGymEnv.step = step
+    try:
+        baseline.evaluate(env)
+        baseline.evaluate(shifted)
+    finally:
+        FakeGymEnv.step = original_step
+    assert played == {id(env): {2}, id(shifted): {0}}
+    with pytest.raises(NotImplementedError):
+        baseline.train(env, 10)
+    with pytest.raises(ValueError):
+        agents.make_baselines(None, names=["random"])
+    env.action_space = FakeActionSpace(3, None)
+    with pytest.raises(ValueError):
+        agents.do_nothing_index(env)
+
+
 def _dataset_available(name):
     try:
         from grid2op.MakeEnv.PathUtils import DEFAULT_PATH_DATA

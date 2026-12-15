@@ -2,6 +2,8 @@ import json
 import sys
 import types
 
+import pytest
+
 from domain_shift_kpis.core import EnvPair
 from domain_shift_kpis.run import main
 
@@ -99,3 +101,57 @@ acceptance_threshold = 100.
     assert used["env"] == {"seed": 7, "common": {"n_agents": 3}} and used["run"]["save_path"] == str(out)
     with pytest.raises(SystemExit):
         main(["--config", str(config), "--set", "no_section=1"])
+
+
+def test_runner_generalization_gap_with_baselines(tmp_path, monkeypatch):
+    """The [baselines] section goes to the domain's make_baselines, its agents to the KPI."""
+    received = {}
+    domain = types.ModuleType("fake_ds_domain_baselines")
+    domain.make_env_pair = lambda **kwargs: EnvPair(FakeEnv("original"), FakeEnv("shift"))
+    domain.make_agent = lambda env_pair, train_kwargs=None, eval_kwargs=None, **kwargs: ScriptedAgent(
+        {"original": lambda steps: 300., "shift": lambda steps: 100.})
+
+    def make_baselines(env_pair, names=(), eval_kwargs=None):
+        received["baselines"] = (list(names), eval_kwargs)
+        return {name: ScriptedAgent({"original": lambda steps: 200., "shift": lambda steps: 150.}) for name in names}
+
+    domain.make_baselines = make_baselines
+    monkeypatch.setitem(sys.modules, "fake_ds_domain_baselines", domain)
+    config = tmp_path / "config.ini"
+    config.write_text(f"""
+[run]
+kpi = generalization_gap
+domain = fake_ds_domain_baselines
+save_path = {tmp_path / "results"}
+
+[eval]
+n_eval_episodes = 2
+
+[baselines]
+names = ["heuristic"]
+""")
+    results = main(["--config", str(config)])
+    assert received["baselines"] == (["heuristic"], {"n_eval_episodes": 2})
+    assert results["agent"]["generalization_gap"] == 200.
+    assert results["baselines"]["heuristic"]["generalization_gap"] == 50.
+    assert results["agent_vs_baselines"]["heuristic"]["gap_difference"] == 150.
+    saved = json.loads((tmp_path / "results" / "generalization_gap_results.json").read_text())
+    assert saved == results
+
+
+def test_runner_rejects_baselines_for_kpis_without(tmp_path, monkeypatch):
+    domain = types.ModuleType("fake_ds_domain_nobaselines")
+    domain.make_env_pair = lambda **kwargs: EnvPair(FakeEnv("original"), FakeEnv("shift"))
+    domain.make_agent = lambda env_pair, train_kwargs=None, eval_kwargs=None, **kwargs: ScriptedAgent({})
+    monkeypatch.setitem(sys.modules, "fake_ds_domain_nobaselines", domain)
+    config = tmp_path / "config.ini"
+    config.write_text("""
+[run]
+kpi = forgetting_rate
+domain = fake_ds_domain_nobaselines
+
+[baselines]
+names = ["heuristic"]
+""")
+    with pytest.raises(ValueError, match="does not use baselines"):
+        main(["--config", str(config)])

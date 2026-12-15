@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import importlib
 import logging
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Optional, Sequence
 
 import numpy as np
 import torch
@@ -88,6 +88,35 @@ def baseline_act_many(name: str) -> Callable[[], Callable]:
                                               policy.act_many(handles, [env] * len(handles)).items()}
         return factory
     raise ValueError(f"Unknown baseline '{name}'; available baselines: shortest_path, do_nothing")
+
+
+class BaselineAgent(AgentInterface):
+    """A heuristic baseline (see :func:`baseline_act_many`) as an agent that can only be evaluated."""
+
+    def __init__(self, name: str):
+        self.name = name
+        self.act_many_factory = baseline_act_many(name)
+
+    def train(self, env: RailwayScenarios, steps: int) -> None:
+        raise NotImplementedError(f"The '{self.name}' baseline is not trainable")
+
+    def evaluate(self, env: RailwayScenarios) -> EvalResult:
+        return evaluate_policy(self.act_many_factory, env)
+
+
+def make_baselines(env_pair: EnvPair,
+                   names: Sequence[str] = ("shortest_path", "do_nothing"),
+                   eval_kwargs: Optional[dict] = None) -> Dict[str, AgentInterface]:
+    """Baselines of the KPIs that compare the agent with them (e.g. the generalization gap).
+
+    Parameters
+    ----------
+    names : sequence of str
+        ``shortest_path`` (no conflict handling) and/or ``do_nothing`` (no train departs).
+    eval_kwargs : dict, optional
+        Unused: the baselines are evaluated on the evaluation scenarios of each domain, like the agent.
+    """
+    return {name: BaselineAgent(name) for name in names}
 
 
 # ----------------------------------------------------------------------
