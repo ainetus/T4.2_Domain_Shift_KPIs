@@ -9,12 +9,15 @@ The configuration has one section per step (see ``configs``):
 - ``[env]``: arguments of the domain's ``make_env_pair``;
 - ``[agent]``: arguments of the domain's ``make_agent``;
 - ``[train]`` / ``[eval]``: arguments of the agent's training / evaluation functions;
-- ``[kpi]``: arguments of the KPI's ``compute``.
+- ``[kpi]``: arguments of the KPI's ``compute``;
+- ``[baselines]`` (optional, KPIs with a ``baselines`` argument such as ``generalization_gap``):
+  arguments of the domain's ``make_baselines``, e.g. ``names = ["shortest_path", "do_nothing"]``.
 
 Any value can be overridden from the command line, e.g. to run the same KPI on
 several checkpoints: ``--set run.model_path=ckpt.pt --set run.save_path=out``.
 """
 import argparse
+import inspect
 import logging
 import os
 from pprint import pprint
@@ -40,10 +43,19 @@ def run(config: Dict[str, Dict[str, Any]]) -> dict:
                               train_kwargs=config.get("train", {}),
                               eval_kwargs=config.get("eval", {}),
                               **config.get("agent", {}))
+    kpi_kwargs = {}
+    if config.get("baselines"):
+        if "baselines" not in inspect.signature(kpi_cls.__init__).parameters:
+            raise ValueError(f"KPI '{kpi_cls.name}' does not use baselines; remove the [baselines] section")
+        if not callable(getattr(domain, "make_baselines", None)):
+            raise AttributeError(f"Domain '{run_cfg['domain']}' does not define make_baselines()")
+        kpi_kwargs["baselines"] = domain.make_baselines(env_pair, eval_kwargs=config.get("eval", {}),
+                                                        **config["baselines"])
     kpi = kpi_cls(agent=agent,
                   env=env_pair.env,
                   env_shift=env_pair.env_shift,
-                  model_path=run_cfg.get("model_path"))
+                  model_path=run_cfg.get("model_path"),
+                  **kpi_kwargs)
     save_path = run_cfg.get("save_path")
     if save_path:
         os.makedirs(save_path, exist_ok=True)

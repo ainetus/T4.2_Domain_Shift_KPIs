@@ -2,12 +2,12 @@
 import importlib
 import logging
 import os
-from typing import List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence
 
 import numpy as np
 from stable_baselines3.common.evaluation import evaluate_policy
 
-from ...core.agent import FunctionalAgent
+from ...core.agent import AgentInterface, FunctionalAgent
 from ...core.env import EnvPair
 from ...core.results import EvalResult
 from . import custom_agent
@@ -71,6 +71,75 @@ class PowerGridAgent(FunctionalAgent):
         self.model.load(path)
         if tensorboard_log is not None and getattr(self.model, "nn_model", None) is not None:
             self.model.nn_model.tensorboard_log = tensorboard_log
+
+
+
+class DoNothingModel:
+    """Stands for an SB3 model in :func:`evaluate`: always plays the gym action ``action``."""
+
+    def __init__(self, action: int):
+        self.action = int(action)
+        self.vec_normalize = None
+
+    @property
+    def nn_model(self):
+        return self
+
+    def predict(self, obs, state=None, episode_start=None, deterministic=True):
+        obs = np.asarray(obs)
+        if obs.ndim > 1:  # VecEnv: one action per environment
+            return np.full(obs.shape[0], self.action), state
+        return self.action, state
+
+
+def do_nothing_index(env) -> int:
+    """Index of the do-nothing action in the discrete action space of a (wrapped) Grid2Op gym environment.
+
+    Grid2Op adds it at index 0 only when it builds the action list itself, not for a given list.
+    """
+    do_nothing = _grid2op_env(env).action_space({})
+    space = env.action_space
+    for index in range(space.n):
+        if space.from_gym(index) == do_nothing:
+            return index
+    raise ValueError("The discrete action space has no do-nothing action")
+
+
+class DoNothingAgent(AgentInterface):
+    """Do-nothing baseline: plays the do-nothing action of each environment, evaluated by :func:`evaluate`."""
+
+    def __init__(self, eval_kwargs: Optional[dict] = None):
+        self.eval_kwargs = dict(eval_kwargs or {})
+        self._actions: Dict[int, int] = {}
+
+    def train(self, env, steps: int) -> None:
+        raise NotImplementedError("The do_nothing baseline is not trainable")
+
+    def evaluate(self, env) -> EvalResult:
+        if id(env) not in self._actions:
+            self._actions[id(env)] = do_nothing_index(env)
+        return evaluate(DoNothingModel(self._actions[id(env)]), env, **self.eval_kwargs)
+
+
+BASELINES = {"do_nothing": DoNothingAgent}
+
+
+def make_baselines(env_pair: EnvPair,
+                   names: Sequence[str] = ("do_nothing",),
+                   eval_kwargs: Optional[dict] = None) -> Dict[str, AgentInterface]:
+    """Baselines of the KPIs that compare the agent with them (e.g. the generalization gap).
+
+    Parameters
+    ----------
+    names : sequence of str
+        ``do_nothing``.
+    eval_kwargs : dict, optional
+        Arguments of :func:`evaluate`, as for the agent (same episodes with ``fixed_scenarios``).
+    """
+    unknown = sorted(set(names) - set(BASELINES))
+    if unknown:
+        raise ValueError(f"Unknown baselines {unknown}; available baselines: {sorted(BASELINES)}")
+    return {name: BASELINES[name](eval_kwargs=eval_kwargs) for name in names}
 
 
 def evaluate(agent, env, scenarios: Optional[Sequence] = None, fixed_scenarios: bool = False,

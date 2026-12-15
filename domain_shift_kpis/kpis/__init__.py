@@ -4,10 +4,12 @@ from typing import Dict, Type
 from ..core.kpi_base import DomainShiftKPI
 from .adaptation import DsAdaptation, DsAdaptationTime
 from .forgetting_rate import DsForgettingRate
+from .generalization_gap import DsGeneralizationGap
 
 KPIS: Dict[str, Type[DomainShiftKPI]] = {
     DsAdaptation.name: DsAdaptation,
     DsForgettingRate.name: DsForgettingRate,
+    DsGeneralizationGap.name: DsGeneralizationGap,
 }
 
 #: former KPI names, still accepted by get_kpi
@@ -24,4 +26,5 @@ def get_kpi(name: str) -> Type[DomainShiftKPI]:
     return KPIS[name]
 
 
-__all__ = ["KPIS", "ALIASES", "get_kpi", "DsAdaptation", "DsAdaptationTime", "DsForgettingRate"]
+__all__ = ["KPIS", "ALIASES", "get_kpi", "DsAdaptation", "DsAdaptationTime", "DsForgettingRate",
+           "DsGeneralizationGap"]

@@ -5,7 +5,7 @@ import sys
 import pytest
 
 from domain_shift_kpis.core import FunctionalAgent
-from domain_shift_kpis.kpis import DsAdaptation, DsForgettingRate
+from domain_shift_kpis.kpis import DsAdaptation, DsForgettingRate, DsGeneralizationGap
 
 from fakes import FakeEnv, ScriptedAgent
 
@@ -304,3 +304,58 @@ def test_metric_selection():
     results = DsAdaptation(SuccessAgent({}), ORIGINAL, SHIFT).compute(
         acceptance_threshold=0.15, fine_tune_budget=10000, metric="success_rate")
     assert results["status"] and results["adaptation_time"] == 5000
+
+
+# --- generalization gap -----------------------------------------------------
+
+def test_generalization_gap_with_baselines():
+    agent = make_agent(shift=lambda steps: 100.)
+    baselines = {"heuristic": ScriptedAgent({"original": lambda s: 200., "shift": lambda s: 180.}),
+                 "random": ScriptedAgent({"original": lambda s: 50., "shift": lambda s: 70.})}
+    kpi = DsGeneralizationGap(agent, ORIGINAL, SHIFT, model_path="ckpt.zip", baselines=baselines)
+    results = kpi.compute()
+    assert results == {
+        "metric": "mean_reward", "train_steps": 0,
+        "agent": {"reference_reward": 300., "shift_reward": 100., "reward_drop": 200.,
+                  "generalization_gap": 200., "relative_gap": 200. / 300., "gap_std_error": None},
+        "baselines": {
+            "heuristic": {"reference_reward": 200., "shift_reward": 180., "reward_drop": 20.,
+                          "generalization_gap": 20., "relative_gap": 0.1, "gap_std_error": None},
+            "random": {"reference_reward": 50., "shift_reward": 70., "reward_drop": -20.,
+                       "generalization_gap": 20., "relative_gap": 0.4, "gap_std_error": None}},
+        "agent_vs_baselines": {
+            "heuristic": {"gap_difference": 180., "relative_gap_difference": pytest.approx(200. / 300. - 0.1)},
+            "random": {"gap_difference": 180., "relative_gap_difference": pytest.approx(200. / 300. - 0.4)}}}
+    assert agent.loaded_from == ["ckpt.zip"] and agent.train_calls == []
+    assert set(kpi.history["evaluations"]) == {"reference", "shift", "heuristic/reference", "heuristic/shift",
+                                               "random/reference", "random/shift"}
+    assert kpi.history["steps"] == [0]
+
+
+def test_generalization_gap_is_absolute():
+    results = DsGeneralizationGap(make_agent(shift=lambda steps: 350.), ORIGINAL, SHIFT).compute()
+    assert results["agent"]["generalization_gap"] == 50. and results["agent"]["reward_drop"] == -50.
+    assert results["baselines"] == {} and results["agent_vs_baselines"] == {}
+
+
+def test_generalization_gap_trains_on_the_reference_domain_first():
+    agent = make_agent(original=lambda steps: 300. if steps >= 1000 else 0.)
+    results = DsGeneralizationGap(agent, ORIGINAL, SHIFT).compute(train_steps=1000)
+    assert agent.train_calls == [("original", 1000)]
+    assert results["agent"]["reference_reward"] == 300. and results["train_steps"] == 1000
+
+
+def test_generalization_gap_std_error_and_zero_reference():
+    from domain_shift_kpis.core import EvalResult
+
+    class EpisodeAgent(ScriptedAgent):
+        def evaluate(self, env):
+            rewards = [0., 0., 0., 0.] if env.name == "original" else [1., 2., 3., 4.]
+            return EvalResult.from_episodes(rewards)
+
+    results = DsGeneralizationGap(EpisodeAgent({}), ORIGINAL, SHIFT).compute()
+    assert results["agent"]["generalization_gap"] == 2.5 and results["agent"]["relative_gap"] is None
+    # variance 5/3 on 4 shifted episodes, 0 on the reference ones
+    assert results["agent"]["gap_std_error"] == pytest.approx((5. / 3. / 4.) ** 0.5)
+    assert DsGeneralizationGap(EpisodeAgent({}), ORIGINAL, SHIFT).compute(
+        metric="std_reward")["agent"]["gap_std_error"] is None

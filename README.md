@@ -5,7 +5,7 @@ The repository provides a list of functions to compute the domain shift KPIs int
 ## The list of KPIs
 - [x] KPI-DF-052 Domain shift adaptation time, KPI-DF-057 performance drop and the forgetting, from one fine-tuning run: [`DsAdaptation`](domain_shift_kpis/kpis/adaptation/README.md)
 
-- [ ] KPI-DF-053 Domain shift generalization gap 
+- [x] KPI-DF-053 [Domain shift generalization gap](domain_shift_kpis/kpis/generalization_gap/README.md) (compared with do-nothing / shortest-path baselines)
 - [ ] KPI-DF-054 Domain shift out of domain detection accuracy
 - [ ] KPI-DF-055 Domain shift policy robustness
 - [ ] KPI-DF-056 Domain shift robustness to domain parameters

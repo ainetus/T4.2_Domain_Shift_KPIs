@@ -4,6 +4,7 @@ Domain shift KPIs for RL agents, generic over the use cases (power grid, railway
 
 ## KPIs
 - [`DsAdaptation`](kpis/adaptation/README.md) (formerly `DsAdaptationTime`): KPI-DF-052 adaptation time, KPI-DF-057 performance drop and the forgetting, from one fine-tuning run. The adaptation time has the same algorithm and results as the former `domain_shift_kpis_bkp.adaptation_time` (checked by `tests/test_kpis.py::test_adaptation_time_matches_v1`, skipped once `old/` is removed).
+- KPI-DF-053 [Domain shift generalization gap](kpis/generalization_gap/README.md): new, compared with the baselines of the domain (`make_baselines`, `[baselines]` section of the configuration).
 - KPI-DF-090 [Domain shift forgetting rate](kpis/forgetting_rate/README.md): new.
 
 ## Structure
@@ -17,10 +18,11 @@ domain_shift_kpis/
 │   └── finetune.py          # fine-tuning loop shared by the KPIs
 ├── kpis/                    # one sub-package per KPI, registered in kpis.KPIS
 │   ├── adaptation/
-│   └── forgetting_rate/
+│   ├── forgetting_rate/
+│   └── generalization_gap/
 ├── domains/                 # make_env_pair() + make_agent() per use case, imported lazily
 │   ├── power_grid/          # Grid2Op
-│   │   ├── envs.py, agents.py   # make_env_pair(), make_agent(), evaluate()
+│   │   ├── envs.py, agents.py   # make_env_pair(), make_agent(), make_baselines(), evaluate()
 │   │   ├── utils.py             # env builders, MinimalInterventionRewardWrapper, ASSETS
 │   │   ├── custom_agent.py      # CustomAgent (SB3 PPO), train / evaluate
 │   │   ├── base_agent.py        # BaseAgent ABC (base of CustomAgent)
@@ -51,8 +53,10 @@ The KPIs only see an `AgentInterface` and two environments, so the same KPI code
 python -m domain_shift_kpis --config configs/case14_adaptation_time.ini
 python -m domain_shift_kpis --config configs/case14_forgetting_rate.ini
 python -m domain_shift_kpis --config configs/ai4realnet_small_forgetting_rate.ini
+python -m domain_shift_kpis --config configs/ai4realnet_small_generalization_gap.ini
 # railway (conda env envs/railway.yml), see domains/railway/README.md
 python -m domain_shift_kpis --config configs/railway_adaptation_time.ini
+python -m domain_shift_kpis --config configs/railway_generalization_gap.ini
 ```
 Submissions (`make_agent`, `train`, `evaluate`, see [submission/powergrid_agent.py](../submission/powergrid_agent.py) and [submission/railway_agent.py](../submission/railway_agent.py)) are supported with `module = submission.powergrid_agent` in the `[agent]` section.
 
